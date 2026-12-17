@@ -37,7 +37,7 @@ void main() {
 	float shadow = 1.0;
 	if (ubo.shadowParams.x > 0.5) {
 		vec3 p = fragShadowCoord.xyz / fragShadowCoord.w;
-		vec2 uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+		vec2 uv = vec2(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5);
 		if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0 &&
 			p.z >= 0.0 && p.z <= 1.0) {
 			shadow = texture(shadowSampler, vec3(uv, p.z));
