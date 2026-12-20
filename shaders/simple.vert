@@ -2,6 +2,7 @@
 
 layout(location = 0) in vec3 in_position;
 layout(location = 1) in vec3 in_normal;
+layout(location = 2) in vec2 in_uv;
 
 layout(set = 0, binding = 0) uniform Uniforms {
 	mat4 model;
@@ -18,10 +19,12 @@ layout(set = 0, binding = 0) uniform Uniforms {
 
 layout(location = 0) out vec3 fragWorldPos;
 layout(location = 1) out vec3 fragNormal;
+layout(location = 2) out vec2 fragUV;
 
 void main() {
 	vec4 worldPos = ubo.model * vec4(in_position, 1.0);
 	fragWorldPos = worldPos.xyz;
 	fragNormal = mat3(ubo.normalMatrix) * in_normal;
+	fragUV = in_uv;
 	gl_Position = ubo.proj * ubo.view * worldPos;
 }
