@@ -1,5 +1,7 @@
 #include "application.hpp"
 
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -20,15 +22,25 @@ namespace application {
 
 namespace {
 
-constexpr uint32_t vertex_count = 8;
+constexpr uint32_t vertex_count = 24;
 constexpr uint32_t index_count = 36;
 
 struct Vertex {
 	glm::vec3 position;
+	glm::vec3 normal;
 };
 
 struct Uniforms {
-	alignas(16) glm::mat4 mvp;
+	alignas(16) glm::mat4 model;
+	alignas(16) glm::mat4 view;
+	alignas(16) glm::mat4 proj;
+	alignas(16) glm::mat4 normalMatrix;
+	alignas(16) glm::vec4 cameraPos;
+	alignas(16) glm::vec4 lightDir;
+	alignas(16) glm::vec4 lightColor;
+	alignas(16) glm::vec4 ambient;
+	alignas(16) glm::vec4 albedo;
+	alignas(16) glm::vec4 specular;
 };
 
 enum class Projection {
@@ -40,6 +52,19 @@ Projection projection = Projection::Perspective;
 glm::vec3 position{0.0f};
 glm::vec3 rotation_degrees{0.0f};
 glm::vec3 scale{1.0f};
+
+glm::vec3 camera_position{0.0f, 0.0f, 4.0f};
+float camera_yaw = -90.0f;
+float camera_pitch = 0.0f;
+float camera_fov = 60.0f;
+
+glm::vec3 light_direction{0.5f, 1.0f, 0.7f};
+glm::vec3 light_color{1.0f, 1.0f, 1.0f};
+float light_intensity = 1.2f;
+glm::vec3 ambient_color{0.12f, 0.12f, 0.12f};
+glm::vec3 material_albedo{0.90f, 0.55f, 0.20f};
+glm::vec3 material_specular{1.0f, 1.0f, 1.0f};
+float material_shininess = 48.0f;
 
 VkShaderModule vertex_shader = VK_NULL_HANDLE;
 VkShaderModule fragment_shader = VK_NULL_HANDLE;
@@ -61,25 +86,51 @@ constexpr float half_x = 0.8f;
 constexpr float half_y = 0.5f;
 constexpr float half_z = 0.6f;
 
-const Vertex vertices[vertex_count] = {
-	{{-half_x, -half_y, -half_z}},
-	{{ half_x, -half_y, -half_z}},
-	{{ half_x,  half_y, -half_z}},
-	{{-half_x,  half_y, -half_z}},
-	{{-half_x, -half_y,  half_z}},
-	{{ half_x, -half_y,  half_z}},
-	{{ half_x,  half_y,  half_z}},
-	{{-half_x,  half_y,  half_z}},
-};
+std::array<Vertex, vertex_count> vertices{};
+std::array<uint32_t, index_count> indices{};
 
-const uint32_t indices[index_count] = {
-	4, 5, 6, 4, 6, 7,
-	1, 0, 3, 1, 3, 2,
-	0, 4, 7, 0, 7, 3,
-	5, 1, 2, 5, 2, 6,
-	3, 7, 6, 3, 6, 2,
-	0, 1, 5, 0, 5, 4,
-};
+void buildParallelepiped() {
+	struct Face {
+		glm::vec3 normal;
+		glm::vec3 corners[4];
+	};
+
+	const Face faces[6] = {
+		{ { 0.0f, 0.0f, 1.0f},
+		  { {-half_x, -half_y,  half_z}, { half_x, -half_y,  half_z},
+			{ half_x,  half_y,  half_z}, {-half_x,  half_y,  half_z} } },
+		{ { 0.0f, 0.0f,-1.0f},
+		  { { half_x, -half_y, -half_z}, {-half_x, -half_y, -half_z},
+			{-half_x,  half_y, -half_z}, { half_x,  half_y, -half_z} } },
+		{ {-1.0f, 0.0f, 0.0f},
+		  { {-half_x, -half_y, -half_z}, {-half_x, -half_y,  half_z},
+			{-half_x,  half_y,  half_z}, {-half_x,  half_y, -half_z} } },
+		{ { 1.0f, 0.0f, 0.0f},
+		  { { half_x, -half_y,  half_z}, { half_x, -half_y, -half_z},
+			{ half_x,  half_y, -half_z}, { half_x,  half_y,  half_z} } },
+		{ { 0.0f, 1.0f, 0.0f},
+		  { {-half_x,  half_y,  half_z}, { half_x,  half_y,  half_z},
+			{ half_x,  half_y, -half_z}, {-half_x,  half_y, -half_z} } },
+		{ { 0.0f,-1.0f, 0.0f},
+		  { {-half_x, -half_y, -half_z}, { half_x, -half_y, -half_z},
+			{ half_x, -half_y,  half_z}, {-half_x, -half_y,  half_z} } },
+	};
+
+	for (uint32_t face = 0; face < 6; ++face) {
+		const uint32_t base_vertex = face * 4;
+		for (uint32_t corner = 0; corner < 4; ++corner) {
+			vertices[base_vertex + corner] = {faces[face].corners[corner], faces[face].normal};
+		}
+
+		const uint32_t base_index = face * 6;
+		indices[base_index + 0] = base_vertex + 0;
+		indices[base_index + 1] = base_vertex + 1;
+		indices[base_index + 2] = base_vertex + 2;
+		indices[base_index + 3] = base_vertex + 0;
+		indices[base_index + 4] = base_vertex + 2;
+		indices[base_index + 5] = base_vertex + 3;
+	}
+}
 
 std::vector<char> readFile(const char* path) {
 	std::ifstream file(path, std::ios::ate | std::ios::binary);
@@ -167,7 +218,7 @@ bool createVertexBuffer() {
 		return false;
 	}
 
-	std::memcpy(mapped, vertices, sizeof(vertices));
+	std::memcpy(mapped, vertices.data(), sizeof(vertices));
 	vmaUnmapMemory(graphics::internal::context.allocator, vertex_allocation);
 	return true;
 }
@@ -186,7 +237,7 @@ bool createIndexBuffer() {
 		return false;
 	}
 
-	std::memcpy(mapped, indices, sizeof(indices));
+	std::memcpy(mapped, indices.data(), sizeof(indices));
 	vmaUnmapMemory(graphics::internal::context.allocator, index_allocation);
 	return true;
 }
@@ -213,7 +264,7 @@ bool createDescriptorSet() {
 		.binding = 0,
 		.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
 		.descriptorCount = 1,
-		.stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+		.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
 	};
 
 	const VkDescriptorSetLayoutCreateInfo layout_info = {
@@ -325,19 +376,28 @@ bool createPipeline() {
 		.inputRate = VK_VERTEX_INPUT_RATE_VERTEX,
 	};
 
-	const VkVertexInputAttributeDescription vertex_attribute = {
-		.location = 0,
-		.binding = 0,
-		.format = VK_FORMAT_R32G32B32_SFLOAT,
-		.offset = offsetof(Vertex, position),
+	const VkVertexInputAttributeDescription vertex_attributes[] = {
+		{
+			.location = 0,
+			.binding = 0,
+			.format = VK_FORMAT_R32G32B32_SFLOAT,
+			.offset = offsetof(Vertex, position),
+		},
+		{
+			.location = 1,
+			.binding = 0,
+			.format = VK_FORMAT_R32G32B32_SFLOAT,
+			.offset = offsetof(Vertex, normal),
+		},
 	};
 
 	const VkPipelineVertexInputStateCreateInfo vertex_input = {
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
 		.vertexBindingDescriptionCount = 1,
 		.pVertexBindingDescriptions = &vertex_binding,
-		.vertexAttributeDescriptionCount = 1,
-		.pVertexAttributeDescriptions = &vertex_attribute,
+		.vertexAttributeDescriptionCount = static_cast<uint32_t>(sizeof(vertex_attributes) /
+																 sizeof(vertex_attributes[0])),
+		.pVertexAttributeDescriptions = vertex_attributes,
 	};
 
 	const VkPipelineInputAssemblyStateCreateInfo input_assembly = {
@@ -440,20 +500,38 @@ void updateUniformBuffer(VkExtent2D extent) {
 	model = glm::rotate(model, glm::radians(rotation_degrees.x), glm::vec3(1.0f, 0.0f, 0.0f));
 	model = glm::scale(model, scale);
 
-	const glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 0.0f, 4.0f),
-									   glm::vec3(0.0f, 0.0f, 0.0f),
+	const float yaw_rad = glm::radians(camera_yaw);
+	const float pitch_rad = glm::radians(camera_pitch);
+	const glm::vec3 forward = glm::normalize(glm::vec3(
+		std::cos(yaw_rad) * std::cos(pitch_rad),
+		std::sin(pitch_rad),
+		std::sin(yaw_rad) * std::cos(pitch_rad)));
+	const glm::mat4 view = glm::lookAt(camera_position, camera_position + forward,
 									   glm::vec3(0.0f, 1.0f, 0.0f));
 
 	glm::mat4 projection_matrix(1.0f);
 	if (projection == Projection::Perspective) {
-		projection_matrix = glm::perspective(glm::radians(60.0f), aspect, 0.1f, 100.0f);
+		projection_matrix = glm::perspective(glm::radians(camera_fov), aspect, 0.1f, 100.0f);
 	} else {
 		projection_matrix = glm::ortho(-3.5f * aspect, 3.5f * aspect, -3.5f, 3.5f,
 									   0.1f, 100.0f);
 	}
 	projection_matrix[1][1] *= -1.0f;
 
-	uniform_mapped->mvp = projection_matrix * view * model;
+	const glm::mat4 normal_matrix = glm::transpose(glm::inverse(model));
+	const glm::vec3 light_dir = glm::normalize(light_direction);
+
+	uniform_mapped->model = model;
+	uniform_mapped->view = view;
+	uniform_mapped->proj = projection_matrix;
+	uniform_mapped->normalMatrix = normal_matrix;
+	uniform_mapped->cameraPos = glm::vec4(camera_position, 1.0f);
+	uniform_mapped->lightDir = glm::vec4(light_dir, 0.0f);
+	uniform_mapped->lightColor = glm::vec4(light_color, light_intensity);
+	uniform_mapped->ambient = glm::vec4(ambient_color, 1.0f);
+	uniform_mapped->albedo = glm::vec4(material_albedo, 1.0f);
+	uniform_mapped->specular = glm::vec4(material_specular, material_shininess);
+
 	vmaFlushAllocation(graphics::internal::context.allocator, uniform_allocation, 0,
 					   sizeof(Uniforms));
 }
@@ -461,6 +539,8 @@ void updateUniformBuffer(VkExtent2D extent) {
 } // namespace
 
 bool initialize() {
+	buildParallelepiped();
+
 	if (!createVertexBuffer()) {
 		return false;
 	}
@@ -528,26 +608,61 @@ void shutdown() {
 void update(double time) {
 	(void)time;
 
-	ImGui::Begin("Lab 1 - Parallelepiped");
+	ImGui::Begin("Lab 2 - Camera and Lighting");
 
-	int projection_index = projection == Projection::Perspective ? 0 : 1;
-	if (ImGui::RadioButton("Perspective", projection_index == 0)) {
-		projection = Projection::Perspective;
-	}
-	ImGui::SameLine();
-	if (ImGui::RadioButton("Orthographic", projection_index == 1)) {
-		projection = Projection::Orthographic;
+	if (ImGui::CollapsingHeader("Projection", ImGuiTreeNodeFlags_DefaultOpen)) {
+		int projection_index = projection == Projection::Perspective ? 0 : 1;
+		if (ImGui::RadioButton("Perspective", projection_index == 0)) {
+			projection = Projection::Perspective;
+		}
+		ImGui::SameLine();
+		if (ImGui::RadioButton("Orthographic", projection_index == 1)) {
+			projection = Projection::Orthographic;
+		}
 	}
 
-	ImGui::SliderFloat3("Position", glm::value_ptr(position), -2.0f, 2.0f);
-	ImGui::SliderFloat3("Rotation", glm::value_ptr(rotation_degrees), -180.0f, 180.0f);
-	ImGui::SliderFloat3("Scale", glm::value_ptr(scale), 0.1f, 2.5f);
+	if (ImGui::CollapsingHeader("Camera", ImGuiTreeNodeFlags_DefaultOpen)) {
+		ImGui::DragFloat3("Camera position", glm::value_ptr(camera_position), 0.05f);
+		ImGui::SliderFloat("Yaw", &camera_yaw, -180.0f, 180.0f);
+		ImGui::SliderFloat("Pitch", &camera_pitch, -89.0f, 89.0f);
+		ImGui::SliderFloat("FOV", &camera_fov, 20.0f, 100.0f);
+	}
+
+	if (ImGui::CollapsingHeader("Object", ImGuiTreeNodeFlags_DefaultOpen)) {
+		ImGui::SliderFloat3("Position", glm::value_ptr(position), -2.0f, 2.0f);
+		ImGui::SliderFloat3("Rotation", glm::value_ptr(rotation_degrees), -180.0f, 180.0f);
+		ImGui::SliderFloat3("Scale", glm::value_ptr(scale), 0.1f, 2.5f);
+	}
+
+	if (ImGui::CollapsingHeader("Directional light", ImGuiTreeNodeFlags_DefaultOpen)) {
+		ImGui::SliderFloat3("Light direction", glm::value_ptr(light_direction), -1.0f, 1.0f);
+		ImGui::ColorEdit3("Light color", glm::value_ptr(light_color));
+		ImGui::SliderFloat("Intensity", &light_intensity, 0.0f, 5.0f);
+	}
+
+	if (ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen)) {
+		ImGui::ColorEdit3("Albedo", glm::value_ptr(material_albedo));
+		ImGui::ColorEdit3("Specular color", glm::value_ptr(material_specular));
+		ImGui::SliderFloat("Shininess", &material_shininess, 1.0f, 256.0f);
+		ImGui::ColorEdit3("Ambient", glm::value_ptr(ambient_color));
+	}
 
 	if (ImGui::Button("Reset")) {
 		projection = Projection::Perspective;
 		position = glm::vec3(0.0f);
 		rotation_degrees = glm::vec3(0.0f);
 		scale = glm::vec3(1.0f);
+		camera_position = glm::vec3(0.0f, 0.0f, 4.0f);
+		camera_yaw = -90.0f;
+		camera_pitch = 0.0f;
+		camera_fov = 60.0f;
+		light_direction = glm::vec3(0.5f, 1.0f, 0.7f);
+		light_color = glm::vec3(1.0f, 1.0f, 1.0f);
+		light_intensity = 1.2f;
+		ambient_color = glm::vec3(0.12f, 0.12f, 0.12f);
+		material_albedo = glm::vec3(0.90f, 0.55f, 0.20f);
+		material_specular = glm::vec3(1.0f, 1.0f, 1.0f);
+		material_shininess = 48.0f;
 	}
 
 	ImGui::End();
