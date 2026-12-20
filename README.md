@@ -1,13 +1,53 @@
 # 🌋 Vulkan Starter App
 
+## System dependencies
+
+The project builds on GNU/Linux and Windows; macOS is not supported.
+
+The C++ libraries (`glfw`, `vk-bootstrap`, `VulkanMemoryAllocator`, `imgui`, `glm`) are
+downloaded automatically by CMake's `FetchContent` during the first configure step, so an
+internet connection to GitHub is required once. After that the sources are cached in
+`build-*/_deps` and the build works offline.
+
+You still need a compiler, CMake and the Vulkan toolchain installed system-wide.
+
+### Debian / Ubuntu
+
+```bash
+sudo apt install build-essential cmake ninja-build git pkg-config \
+  libvulkan-dev vulkan-tools vulkan-validationlayers glslc \
+  libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev \
+  libwayland-dev libxkbcommon-dev wayland-protocols libgl-dev
+```
+
+or run the helper script:
+
+```bash
+./scripts/install-deps-debian.sh
+```
+
+A Vulkan GPU driver is required at runtime and is **not** installed by the script or by
+CMake. Install `mesa-vulkan-drivers` for AMD/Intel or the proprietary NVIDIA driver for
+your GPU.
+
+`glslc` is required to compile the shaders: without it CMake does not produce the `.spv`
+files and the application fails to create the graphics pipeline at startup.
+
+### Windows
+
+Install the [Vulkan SDK](https://vulkan.lunarg.com/) (it provides the loader, headers,
+validation layers and `glslc`), Visual Studio 2022 with the C++ workload, and CMake. The
+C++ libraries are still fetched by `FetchContent`.
+
 ## Getting started
 
-You need C++ compiler, Vulkan SDK and CMake installed before you can build this project.
+See [System dependencies](#system-dependencies) above for the packages required before you
+can build this project.
 
 This project uses C++20 standard and thus requires either of those compilers:
 - GCC 10.X
 - Clang 10
-- Microsoft Visual Studio 2019
+- Microsoft Visual Studio 2022
 
 This is officially tested on *Windows* and *GNU/Linux platforms*, no *macOS* support yet.
 If you have a working macOS solution of this code, consider submitting a PR so others
